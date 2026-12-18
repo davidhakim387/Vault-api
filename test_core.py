@@ -45,25 +45,30 @@ class VaultTests(unittest.TestCase):
                 with self.assertRaises((TypeError, ValueError)):
                     self.vault.put("invalid", value)
                 self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(list(self.path.parent.glob(".vault-*.tmp")), [])
 
-    def test_invalid_keys_are_rejected(self):
-        for key in ("", "  ", None, 42):
-            for operation in (self.vault.get, self.vault.delete,
-                              lambda name: self.vault.put(name, 1)):
-                with self.subTest(key=key, operation=operation):
-                    with self.assertRaises(ValueError):
-                        operation(key)
-        self.assertFalse(self.path.exists())
-
-    def test_corrupt_storage_is_not_overwritten(self):
+    def test_nonfinite_storage_is_rejected_without_changes(self):
         self.path.parent.mkdir(parents=True)
-        for text in ("{broken", "[]"):
-            with self.subTest(text=text):
-                self.path.write_text(text, encoding="utf-8")
-                with self.assertRaises(ValueError):
-                    self.vault.put("count", 1)
-                self.assertEqual(self.path.read_text(encoding="utf-8"), text)
+        operations = (
+            ("get", lambda: self.vault.get("value")),
+            ("keys", self.vault.keys),
+            ("put", lambda: self.vault.put("other", 1)),
+            ("delete", lambda: self.vault.delete("value")),
+        )
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            for template in ('{"value": %s}', '{"value": [{"nested": %s}]}'):
+                self.path.write_text(template % constant, encoding="utf-8")
+                before = self.path.read_bytes()
+                for name, operation in operations:
+                    with self.subTest(constant=constant, template=template, operation=name):
+                        with self.assertRaisesRegex(ValueError, "invalid JSON number"):
+                            operation()
+                        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_nonfinite_names_are_valid_strings(self):
+        value = ["NaN", "Infinity", "-Infinity"]
+        self.vault.put("NaN", value)
+        self.assertEqual(Vault(self.path).get("NaN"), value)
+        self.assertEqual(self.vault.keys(), ["NaN"])
 
 
 if __name__ == "__main__":

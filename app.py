@@ -16,12 +16,16 @@ class Vault:
         if not isinstance(key, str) or not key.strip():
             raise ValueError("key must be a nonblank string")
 
+    @staticmethod
+    def _reject_constant(value):
+        raise ValueError("invalid JSON number: " + value)
+
     def _read(self):
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return {}
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=self._reject_constant)
         if not isinstance(data, dict):
             raise ValueError("vault must contain a JSON object")
         return data
